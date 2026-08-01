@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🌍 太阳系九大行星 - 3D 科学演示</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <style>
   :root {
     --bg-deep: #05051a;
@@ -33,6 +36,7 @@
     position: fixed; inset: 0; z-index: 1;
   }
   #canvas-container canvas { display:block; }
+  #canvas-container canvas { cursor: grab; }
 
   /* ── Loading Screen ── */
   #loading {
@@ -114,6 +118,7 @@
     box-shadow: 0 0 20px var(--accent-glow); transform: translateY(-1px);
   }
   .btn:active { transform: scale(0.94); }
+  .btn, .speed-btn, .preset-btn, .info-close { touch-action: manipulation; }
   .btn.active {
     background: var(--accent); border-color: var(--accent);
     color: #1a1a2e; box-shadow: 0 0 24px var(--accent-glow);
@@ -173,6 +178,8 @@
     position: fixed; right: 20px; top: 50%;
     transform: translateY(-50%) translateX(120%); z-index: 20;
     width: 300px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
     background: var(--panel-bg);
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
@@ -252,8 +259,13 @@
 <!-- Loading Screen -->
 <div id="loading">
   <div class="loader-ring"></div>
-  <p>正在加载太阳系纹理...</p>
+  <p role="status" aria-live="polite">正在加载太阳系纹理...</p>
 </div>
+<noscript>
+  <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#05051a;color:#ff6b6b;font-family:sans-serif;z-index:200">
+    此 3D 演示需要启用 JavaScript 才能运行。
+  </div>
+</noscript>
 
 <!-- Canvas container -->
 <div id="canvas-container"></div>
@@ -272,25 +284,25 @@
 
 <!-- Camera Presets -->
 <div id="camera-presets">
-  <button class="preset-btn" data-view="top" title="俯视图">🔝<span>俯视</span></button>
-  <button class="preset-btn" data-view="side" title="侧视图">👁<span>侧视</span></button>
-  <button class="preset-btn" data-view="free" title="自由视角">🖐<span>自由</span></button>
-  <button class="preset-btn" id="btn-tour" data-view="tour" title="自动巡游">🚀<span>巡游</span></button>
+  <button class="preset-btn" data-view="top" title="俯视图" aria-label="俯视图">🔝<span>俯视</span></button>
+  <button class="preset-btn" data-view="side" title="侧视图" aria-label="侧视图">👁<span>侧视</span></button>
+  <button class="preset-btn" data-view="free" title="自由视角" aria-label="自由视角">🖐<span>自由</span></button>
+  <button class="preset-btn" id="btn-tour" data-view="tour" title="自动巡游" aria-label="自动巡游">🚀<span>巡游</span></button>
 </div>
 
 <!-- Bottom Controls -->
 <div id="controls-panel">
-  <button class="btn btn-play" id="btn-play" title="播放 / 暂停">▶</button>
+  <button class="btn btn-play" id="btn-play" title="播放 / 暂停" aria-label="播放或暂停">▶</button>
   <div class="divider"></div>
   <div class="speed-btns" id="speed-btns">
-    <button class="speed-btn" data-speed="0.25">🐢 慢速 0.25x</button>
-    <button class="speed-btn active" data-speed="1">🕐 正常 1x</button>
+    <button class="speed-btn" data-speed="0.25" aria-label="慢速 0.25 倍">🐢 慢速 0.25x</button>
+    <button class="speed-btn active" data-speed="1" aria-label="正常 1 倍">🕐 正常 1x</button>
   </div>
 </div>
 
 <!-- Planet Info Card -->
 <div id="planet-info-card">
-  <button class="info-close" id="info-close">✕</button>
+  <button class="info-close" id="info-close" aria-label="关闭详情">✕</button>
   <div class="info-planet-icon" id="info-icon"></div>
   <div class="info-name" id="info-name"></div>
   <div class="info-name-en" id="info-name-en"></div>
@@ -319,37 +331,28 @@
 </script>
 
 <script type="module">
-  // CDN failure detection: if import fails, try jsdelivr
-  let threeLoaded = false;
+  // CDN fallback chain: unpkg (import map) → jsDelivr → friendly error.
+  const CDN_FALLBACKS = [{
+    "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+  }];
 
-  async function tryLoad(mainUrl) {
-    try {
-      const mod = await import(mainUrl);
-      threeLoaded = true;
-    } catch (e) {
-      console.warn('Primary CDN failed, trying fallback...', e.message);
+  async function bootstrap(fallbackIndex = -1) {
+    if (fallbackIndex >= 0) {
+      document.querySelector('script[type="importmap"]').textContent =
+        JSON.stringify({ imports: CDN_FALLBACKS[fallbackIndex] });
     }
-  }
-
-  // Try primary importmap (unpkg); if that fails, switch to jsdelivr
-  async function bootstrap() {
     try {
       await import('./main.js');
     } catch (e) {
-      // On failure, rewrite importmap to jsdelivr
-      const script = document.querySelector('script[type="importmap"]');
-      script.textContent = JSON.stringify({
-        imports: {
-          "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
-          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
-        }
-      });
-      // Retry
-      try {
-        await import('./main.js');
-      } catch (e2) {
+      // main.js already surfaced a specific fatal message — don't retry CDNs.
+      if (String(e && e.message).includes('FATAL')) return;
+      console.warn('Primary CDN failed, trying jsDelivr...', e.message);
+      if (fallbackIndex + 1 < CDN_FALLBACKS.length) {
+        await bootstrap(fallbackIndex + 1);
+      } else {
         document.getElementById('loading').innerHTML =
-          '<p style="color:#ff6b6b">Three.js 加载失败，请检查网络连接后刷新页面。</p>';
+          '<p style="color:#ff6b6b">3D 引擎加载失败，请检查网络连接后刷新页面。</p>';
       }
     }
   }

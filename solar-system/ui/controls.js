@@ -4,6 +4,7 @@
  *
  * Depends on global state and Three.js objects passed in via init().
  */
+import * as THREE from 'three';
 
 let isPlaying, simSpeed, simTime;
 let planetObjects, camera, controls;
@@ -13,6 +14,19 @@ let isTouring = false;
 let tourIndex = 0;
 let tourTimer = 0;
 const TOUR_DWELL = 3.5; // seconds per planet
+
+// Reusable raycast / math objects (allocated once, not per click)
+const mouse = new THREE.Vector2();
+const raycaster = new THREE.Raycaster();
+const worldPos = new THREE.Vector3();
+
+// Hover / drag state
+let canvasEl = null;
+let planetMeshes = [];
+let isHoveringPlanet = false;
+let hoverLastPos = null;
+let pointerDownPos = null;
+const DRAG_CLICK_THRESHOLD = 6; // px of movement before a "click" is a drag
 
 // ── Camera animation with cancel support ──────────────────────────
 let cameraAnimId = null;
@@ -53,7 +67,7 @@ export function animateCamera(targetPos, targetLook, duration = 1.2) {
 let simDateEl, btnPlay, btnTour, speedBtns;
 let infoCard, infoIcon, infoName, infoNameEn, infoRows, infoFact;
 let legendEl;
-let onHideInfo = null; // callback when info card is closed
+let legendOpacity = ''; // last applied opacity, to avoid per-frame style writes
 
 // ── Planet info card ──────────────────────────────────────────────
 function showPlanetInfo(planetObj) {
@@ -67,6 +81,8 @@ function showPlanetInfo(planetObj) {
     <div class="info-row"><span class="label">与太阳距离</span><span class="value">${data.sunDist}</span></div>
     <div class="info-row"><span class="label">一天长度</span><span class="value">${data.day}</span></div>
     <div class="info-row"><span class="label">一年长度</span><span class="value">${data.year}</span></div>
+    <div class="info-row"><span class="label">自转轴倾角</span><span class="value">${data.tilt.toFixed(1)}°</span></div>
+    <div class="info-row"><span class="label">轨道离心率</span><span class="value">${data.ecc.toFixed(3)}</span></div>
   `;
   infoFact.textContent = '💡 ' + data.fact;
   infoCard.classList.add('visible');
@@ -75,7 +91,6 @@ function showPlanetInfo(planetObj) {
 export function hidePlanetInfo() {
   infoCard.classList.remove('visible');
   selectedPlanet = null;
-  if (onHideInfo) onHideInfo();
 }
 
 // ── Tour ──────────────────────────────────────────────────────────
@@ -96,14 +111,13 @@ function tourToPlanet(index) {
     return;
   }
   const obj = planetObjects[index];
-  const worldPos = new THREE.Vector3();
   obj.mesh.getWorldPosition(worldPos);
   const offset = new THREE.Vector3(
     worldPos.x + obj.data.size * 5,
     worldPos.y + obj.data.size * 3,
     worldPos.z + obj.data.size * 5
   );
-  animateCamera(offset, worldPos, 1.5);
+  animateCamera(offset, worldPos.clone(), 1.5);
   showPlanetInfo(obj);
   tourIndex = index;
   tourTimer = 0;
@@ -121,12 +135,17 @@ function toggleTour() {
 // ── Speed UI ──────────────────────────────────────────────────────
 function updateSpeedUI() {
   speedBtns.querySelectorAll('.speed-btn').forEach(b => {
-    b.classList.toggle('active', parseFloat(b.dataset.speed) === simSpeed);
+    b.classList.toggle('active', parseFloat(b.dataset.speed) === simSpeed.val);
   });
 }
 
 // ── Click handler ─────────────────────────────────────────────────
-function onCanvasClick(event, THREE_NS) {
+function onCanvasClick(event) {
+  // Suppress clicks that actually ended a camera drag (touch/mouse).
+  if (pointerDownPos) {
+    const dist = Math.hypot(event.clientX - pointerDownPos.x, event.clientY - pointerDownPos.y);
+    if (dist > DRAG_CLICK_THRESHOLD) return;
+  }
   // Ignore clicks on UI elements
   if (event.target.closest('#controls-panel') ||
       event.target.closest('#camera-presets') ||
@@ -135,12 +154,9 @@ function onCanvasClick(event, THREE_NS) {
     return;
   }
 
-  const mouse = new THREE_NS.Vector2();
   mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
   mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
 
-  const raycaster = new THREE_NS.Raycaster();
-  raycaster.params.Points = { threshold: 0.5 };
   raycaster.setFromCamera(mouse, camera);
 
   const meshes = planetObjects.map(p => p.mesh);
@@ -152,15 +168,40 @@ function onCanvasClick(event, THREE_NS) {
     if (planetObj) {
       if (isTouring) stopTour();
       showPlanetInfo(planetObj);
-      const worldPos = new THREE_NS.Vector3();
       planetObj.mesh.getWorldPosition(worldPos);
       const camOffset = camera.position.clone().sub(controls.target).normalize().multiplyScalar(planetObj.data.size * 8);
       const targetPos = worldPos.clone().add(camOffset);
-      animateCamera(targetPos, worldPos, 1.0);
+      animateCamera(targetPos, worldPos.clone(), 1.0);
       return;
     }
   }
+  if (isTouring) stopTour();
   hidePlanetInfo();
+}
+
+// ── Hover feedback (pointer cursor over planets) ──────────────────
+function onPointerDown(event) {
+  pointerDownPos = { x: event.clientX, y: event.clientY };
+}
+
+function onPointerMove(event) {
+  if (!canvasEl || !camera) return;
+  // Throttle: ignore sub-2px jitter from touch/mouse sensors
+  if (hoverLastPos &&
+      Math.abs(event.clientX - hoverLastPos.x) < 2 &&
+      Math.abs(event.clientY - hoverLastPos.y) < 2) {
+    return;
+  }
+  hoverLastPos = { x: event.clientX, y: event.clientY };
+
+  mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hovering = raycaster.intersectObjects(planetMeshes, false).length > 0;
+  if (hovering !== isHoveringPlanet) {
+    isHoveringPlanet = hovering;
+    canvasEl.style.cursor = hovering ? 'pointer' : 'grab';
+  }
 }
 
 // ── Lifecycle ─────────────────────────────────────────────────────
@@ -169,8 +210,6 @@ function onCanvasClick(event, THREE_NS) {
 export function initUi({
   isPlayingRef, simSpeedRef, simTimeRef,
   planetObjectsRef, cameraRef, controlsRef,
-  THREE_NS,
-  onHideInfoCb,
 }) {
   isPlaying  = isPlayingRef;
   simSpeed   = simSpeedRef;
@@ -178,10 +217,13 @@ export function initUi({
   planetObjects = planetObjectsRef;
   camera     = cameraRef;
   controls   = controlsRef;
-  onHideInfo = onHideInfoCb || null;
+  planetMeshes = planetObjects.map(p => p.mesh);
 
   // DOM refs
   const container = document.getElementById('canvas-container');
+  // Cursor must be applied to the canvas itself, not the container —
+  // the canvas's own CSS cursor would otherwise override the container style.
+  canvasEl = container.querySelector('canvas') || container;
   simDateEl  = document.getElementById('sim-date');
   btnPlay    = document.getElementById('btn-play');
   btnTour    = document.getElementById('btn-tour');
@@ -225,8 +267,8 @@ export function initUi({
       const view = btn.dataset.view;
       if (view === 'tour') { toggleTour(); return; }
       if (isTouring) stopTour();
-      const target = new THREE_NS.Vector3();
-      const look   = new THREE_NS.Vector3(0, 0, 0);
+      const target = new THREE.Vector3();
+      const look   = new THREE.Vector3(0, 0, 0);
       switch (view) {
         case 'top':  target.set(0, 70, 0.5); break;
         case 'side': target.set(0, 5, 60);    break;
@@ -237,7 +279,9 @@ export function initUi({
   });
 
   // Canvas click
-  container.addEventListener('click', (e) => onCanvasClick(e, THREE_NS));
+  container.addEventListener('pointerdown', onPointerDown);
+  container.addEventListener('pointermove', onPointerMove);
+  container.addEventListener('click', onCanvasClick);
 
   // Keyboard
   window.addEventListener('keydown', (e) => {
@@ -249,6 +293,7 @@ export function initUi({
         btnPlay.classList.toggle('active', isPlaying.val);
         break;
       case 'escape':
+        cancelCameraAnimation();
         hidePlanetInfo();
         if (isTouring) stopTour();
         break;
@@ -267,7 +312,11 @@ export function initUi({
       }
     }
     // Fade legend
-    legendEl.style.opacity = selectedPlanet ? '0.3' : '1';
+    const targetOpacity = selectedPlanet ? '0.3' : '1';
+    if (legendOpacity !== targetOpacity) {
+      legendOpacity = targetOpacity;
+      legendEl.style.opacity = targetOpacity;
+    }
   };
 }
 
@@ -284,5 +333,3 @@ export function updateDateDisplay() {
   const day = String(d.getDate()).padStart(2, '0');
   simDateEl.textContent = `${y}年${m}月${day}日`;
 }
-
-export { isPlaying, simSpeed, simTime, isTouring };

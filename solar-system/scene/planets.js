@@ -3,6 +3,35 @@ import { PLANETS } from '../data/planets.js';
 import { createPlanetTexture, createRingTexture } from '../textures/procedural.js';
 
 /**
+ * Solve Kepler's equation  E - e·sin(E) = M  via Newton–Raphson.
+ * @param {number} M - mean anomaly (radians)
+ * @param {number} e - orbital eccentricity (0 ≤ e < 1)
+ * @returns {number} eccentric anomaly (radians)
+ */
+function solveKepler(M, e) {
+  if (e <= 0) return M;
+  let E = M;
+  for (let i = 0; i < 8; i++) {
+    const dE = (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+    E -= dE;
+    if (Math.abs(dE) < 1e-6) break;
+  }
+  return E;
+}
+
+/** Point on an ellipse with the Sun at the focus (periapsis along +X). */
+function ellipsePoint(a, e, E) {
+  return new THREE.Vector3(
+    a * (Math.cos(E) - e),
+    0,
+    a * Math.sqrt(1 - e * e) * Math.sin(E)
+  );
+}
+
+// Reusable temp vector (label fade distance calc)
+const _worldPos = new THREE.Vector3();
+
+/**
  * Build all planet orbit lines and planet objects.
  * @param {THREE.Scene} scene
  * @param {Record<string, THREE.Texture|null>} textureCache
@@ -12,19 +41,53 @@ export function createPlanets(scene, textureCache) {
   const planetObjects = [];
   const orbitLines = [];
 
-  /** Draw a circular orbit line at the given radius */
-  function createOrbitLine(radius, color) {
+  // Unit circle shared by moon orbit lines (scaled per moon).
+  const sharedCircleGeo = (() => {
     const segments = 256;
-    const points = [];
-    for (let i = 0; i <= segments; i++) {
+    const points = new Float32Array(segments * 3);
+    for (let i = 0; i < segments; i++) {
       const angle = (i / segments) * Math.PI * 2;
-      points.push(new THREE.Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius));
+      points[i * 3]     = Math.cos(angle);
+      points[i * 3 + 1] = 0;
+      points[i * 3 + 2] = Math.sin(angle);
     }
-    const geo = new THREE.BufferGeometry().setFromPoints(points);
-    const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false });
-    const line = new THREE.LineLoop(geo, mat);
-    scene.add(line);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(points, 3));
+    return geo;
+  })();
+
+  /** Draw a circular orbit line (moons) inside a parent */
+  function createMoonOrbitLine(radius, color, opacity, parent) {
+    const mat = new THREE.LineBasicMaterial({
+      color, transparent: true, opacity, depthWrite: false,
+    });
+    const line = new THREE.LineLoop(sharedCircleGeo, mat);
+    line.scale.setScalar(radius);
+    parent.add(line);
     orbitLines.push(line);
+    return line;
+  }
+
+  /** Draw an elliptical orbit line (planets) inside a parent */
+  function createEllipseOrbit(a, e, color, parent) {
+    const segments = 256;
+    const points = new Float32Array(segments * 3);
+    for (let i = 0; i < segments; i++) {
+      const E = (i / segments) * Math.PI * 2;
+      const p = ellipsePoint(a, e, E);
+      points[i * 3]     = p.x;
+      points[i * 3 + 1] = p.y;
+      points[i * 3 + 2] = p.z;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(points, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color, transparent: true, opacity: 0.25, depthWrite: false,
+    });
+    const line = new THREE.LineLoop(geo, mat);
+    parent.add(line);
+    orbitLines.push(line);
+    return line;
   }
 
   /** Create a text label sprite */
@@ -47,17 +110,32 @@ export function createPlanets(scene, textureCache) {
 
   // ── Build each planet ──
   PLANETS.forEach((data) => {
-    // Pivot for orbital revolution
+    const e = data.ecc || 0;
+
+    // Pivot: orbital plane inclination (Pluto visibly tilts ~17°)
     const pivot = new THREE.Group();
+    pivot.rotation.x = THREE.MathUtils.degToRad(data.inclination || 0);
     scene.add(pivot);
 
-    // Orbit line
-    createOrbitLine(data.distance, data.hex);
+    // Orientation: argument of periapsis (direction of the ellipse's long axis)
+    const orientGroup = new THREE.Group();
+    orientGroup.rotation.y = THREE.MathUtils.degToRad(data.perihelion || 0);
+    pivot.add(orientGroup);
 
-    // Planet group (positioned at orbital distance)
+    // Elliptical orbit line (Sun at the focus)
+    createEllipseOrbit(data.distance, e, data.hex, orientGroup);
+
+    // Planet group — position updated every frame from Kepler's equation
     const planetGroup = new THREE.Group();
-    planetGroup.position.x = data.distance;
-    pivot.add(planetGroup);
+    orientGroup.add(planetGroup);
+    const initialM = THREE.MathUtils.degToRad(data.meanAnomaly0 || 0);
+    planetGroup.position.copy(ellipsePoint(data.distance, e, solveKepler(initialM, e)));
+
+    // Tilted spin group: self-rotation happens around the tilted axis
+    // (e.g. Uranus ~98°: it literally rolls around the Sun).
+    const spinGroup = new THREE.Group();
+    spinGroup.rotation.z = THREE.MathUtils.degToRad(data.tilt || 0);
+    planetGroup.add(spinGroup);
 
     // Planet mesh
     const planetGeo = new THREE.SphereGeometry(data.size, 48, 48);
@@ -65,7 +143,7 @@ export function createPlanets(scene, textureCache) {
     const planetMat = new THREE.MeshStandardMaterial({ map: planetTex, roughness: 0.55, metalness: 0.05 });
     const planetMesh = new THREE.Mesh(planetGeo, planetMat);
     // Note: shadowMap is disabled globally — no shadow config needed
-    planetGroup.add(planetMesh);
+    spinGroup.add(planetMesh);
 
     // Saturn ring
     let ringMesh = null;
@@ -79,14 +157,21 @@ export function createPlanets(scene, textureCache) {
       ringMesh = new THREE.Mesh(ringGeo, ringMat);
       ringMesh.rotation.x = -Math.PI / 2;
       ringMesh.rotation.y = 0.45;
-      planetGroup.add(ringMesh);
+      spinGroup.add(ringMesh);
     }
 
     // Moons
     const moonObjects = [];
     (data.moons || []).forEach((moonData) => {
+      // Inclined moon orbital plane (real lunar orbit ~5.1°)
+      const moonPlane = new THREE.Group();
+      moonPlane.rotation.z = THREE.MathUtils.degToRad(moonData.inclination || 0);
+      planetGroup.add(moonPlane);
+
+      // Faint orbit line for each moon (in the moon's own plane)
+      createMoonOrbitLine(moonData.distance, 0x9aa0bb, 0.18, moonPlane);
       const moonPivot = new THREE.Group();
-      planetGroup.add(moonPivot);
+      moonPlane.add(moonPivot);
       const moonGeo = new THREE.SphereGeometry(moonData.size, 24, 24);
       const moonMat = new THREE.MeshStandardMaterial({ color: moonData.color, roughness: 0.6, metalness: 0 });
       const moonMesh = new THREE.Mesh(moonGeo, moonMat);
@@ -100,7 +185,10 @@ export function createPlanets(scene, textureCache) {
     label.position.y = data.size + 1.5;
     planetGroup.add(label);
 
-    planetObjects.push({ data, pivot, planetGroup, mesh: planetMesh, ringMesh, moons: moonObjects, label });
+    planetObjects.push({
+      data, pivot, planetGroup, spinGroup, mesh: planetMesh, ringMesh, moons: moonObjects, label,
+      m: initialM,
+    });
   });
 
   return { objects: planetObjects, orbits: orbitLines };
@@ -116,19 +204,27 @@ export function animatePlanets(planetObjects, effectiveDt, camera) {
   if (effectiveDt <= 0) {
     // Still billboard labels even when paused
     planetObjects.forEach(obj => {
-      if (obj.label) obj.label.lookAt(camera.position);
+      updateLabelVisibility(obj, camera);
     });
     return;
   }
 
   planetObjects.forEach((obj) => {
-    const { data, pivot, mesh, moons } = obj;
+    const { data, planetGroup, spinGroup, moons, m: meanAnomaly } = obj;
+    const e = data.ecc || 0;
 
-    // Orbital revolution
-    pivot.rotation.y += (effectiveDt / data.orbitalPeriod) * Math.PI * 2;
+    // Orbital revolution: advance mean anomaly, then solve Kepler's equation.
+    // The planet speeds up near perihelion and slows near aphelion, like real orbits.
+    obj.m = (meanAnomaly + (effectiveDt / data.orbitalPeriod) * Math.PI * 2) % (Math.PI * 2);
+    const E = solveKepler(obj.m, e);
+    planetGroup.position.set(
+      data.distance * (Math.cos(E) - e),
+      0,
+      data.distance * Math.sqrt(1 - e * e) * Math.sin(E)
+    );
 
-    // Self rotation
-    mesh.rotation.y += effectiveDt * data.rotationSpeed * 2;
+    // Self rotation around the tilted axis
+    spinGroup.rotation.y += effectiveDt * data.rotationSpeed * 2;
 
     // Moon orbits
     moons.forEach(m => {
@@ -136,6 +232,21 @@ export function animatePlanets(planetObjects, effectiveDt, camera) {
     });
 
     // Billboarding label toward camera
-    if (obj.label) obj.label.lookAt(camera.position);
+    updateLabelVisibility(obj, camera);
   });
+}
+
+/**
+ * Keep the name label facing the camera and fade it out when the planet
+ * is too far away to read (labels stay readable when zoomed in).
+ */
+function updateLabelVisibility(obj, camera) {
+  if (!obj.label) return;
+  obj.label.lookAt(camera.position);
+  obj.mesh.getWorldPosition(_worldPos);
+  const dist = _worldPos.distanceTo(camera.position);
+  const opacity = THREE.MathUtils.clamp((140 - dist) / 50, 0, 1);
+  if (obj.label.material.opacity !== opacity) {
+    obj.label.material.opacity = opacity;
+  }
 }
