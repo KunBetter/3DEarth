@@ -138,12 +138,21 @@ export function createPlanets(scene, textureCache) {
     planetGroup.add(spinGroup);
 
     // Planet mesh
-    const planetGeo = new THREE.SphereGeometry(data.size, 48, 48);
+    const planetGeo = new THREE.SphereGeometry(data.size, 32, 32);
     const planetTex = textureCache[data.id] || createPlanetTexture(data.id, data.color);
     const planetMat = new THREE.MeshStandardMaterial({ map: planetTex, roughness: 0.55, metalness: 0.05 });
     const planetMesh = new THREE.Mesh(planetGeo, planetMat);
     // Note: shadowMap is disabled globally — no shadow config needed
     spinGroup.add(planetMesh);
+
+    // Invisible enlarged hit sphere — tiny planets (e.g. Pluto) are otherwise
+    // almost impossible to click. visible:false objects still raycast.
+    const hitMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(Math.max(data.size * 2.2, 0.9), 8, 8),
+      new THREE.MeshBasicMaterial()
+    );
+    hitMesh.visible = false;
+    planetGroup.add(hitMesh);
 
     // Saturn ring
     let ringMesh = null;
@@ -186,7 +195,7 @@ export function createPlanets(scene, textureCache) {
     planetGroup.add(label);
 
     planetObjects.push({
-      data, pivot, planetGroup, spinGroup, mesh: planetMesh, ringMesh, moons: moonObjects, label,
+      data, pivot, planetGroup, spinGroup, mesh: planetMesh, hitMesh, ringMesh, moons: moonObjects, label,
       m: initialM,
     });
   });
@@ -223,7 +232,8 @@ export function animatePlanets(planetObjects, effectiveDt, camera) {
       data.distance * Math.sqrt(1 - e * e) * Math.sin(E)
     );
 
-    // Self rotation around the tilted axis
+    // Self rotation around the tilted axis.
+    // rotationSpeed is a *visual* rate (2×rad per sim year) — see data/planets.js.
     spinGroup.rotation.y += effectiveDt * data.rotationSpeed * 2;
 
     // Moon orbits
@@ -237,12 +247,11 @@ export function animatePlanets(planetObjects, effectiveDt, camera) {
 }
 
 /**
- * Keep the name label facing the camera and fade it out when the planet
- * is too far away to read (labels stay readable when zoomed in).
+ * Keep the name label readable: fade it out when the planet is too far
+ * away. (Sprites always face the camera, no billboarding needed.)
  */
 function updateLabelVisibility(obj, camera) {
   if (!obj.label) return;
-  obj.label.lookAt(camera.position);
   obj.mesh.getWorldPosition(_worldPos);
   const dist = _worldPos.distanceTo(camera.position);
   const opacity = THREE.MathUtils.clamp((140 - dist) / 50, 0, 1);

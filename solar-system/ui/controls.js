@@ -64,7 +64,7 @@ export function animateCamera(targetPos, targetLook, duration = 1.2) {
 }
 
 // ── DOM refs (populated in init) ──────────────────────────────────
-let simDateEl, btnPlay, btnTour, speedBtns;
+let simDateEl, btnPlay, btnTour, speedSlider, speedValue;
 let infoCard, infoIcon, infoName, infoNameEn, infoRows, infoFact;
 let legendEl;
 let legendOpacity = ''; // last applied opacity, to avoid per-frame style writes
@@ -132,11 +132,14 @@ function toggleTour() {
   tourToPlanet(0);
 }
 
-// ── Speed UI ──────────────────────────────────────────────────────
+// ── Speed UI (log slider: speed = 2^value) ────────────────────────
+function formatSpeed(s) {
+  return (s >= 10 ? Math.round(s) : parseFloat(s.toFixed(2))) + 'x';
+}
+
 function updateSpeedUI() {
-  speedBtns.querySelectorAll('.speed-btn').forEach(b => {
-    b.classList.toggle('active', parseFloat(b.dataset.speed) === simSpeed.val);
-  });
+  speedSlider.value = Math.log2(simSpeed.val);
+  speedValue.textContent = formatSpeed(simSpeed.val);
 }
 
 // ── Click handler ─────────────────────────────────────────────────
@@ -159,12 +162,11 @@ function onCanvasClick(event) {
 
   raycaster.setFromCamera(mouse, camera);
 
-  const meshes = planetObjects.map(p => p.mesh);
-  const intersections = raycaster.intersectObjects(meshes);
+  const intersections = raycaster.intersectObjects(planetMeshes, false);
 
   if (intersections.length > 0) {
-    const clickedMesh = intersections[0].object;
-    const planetObj = planetObjects.find(p => p.mesh === clickedMesh);
+    const clicked = intersections[0].object;
+    const planetObj = planetObjects.find(p => p.mesh === clicked || p.hitMesh === clicked);
     if (planetObj) {
       if (isTouring) stopTour();
       showPlanetInfo(planetObj);
@@ -217,7 +219,8 @@ export function initUi({
   planetObjects = planetObjectsRef;
   camera     = cameraRef;
   controls   = controlsRef;
-  planetMeshes = planetObjects.map(p => p.mesh);
+  // Raycast targets: real meshes + invisible enlarged hit spheres
+  planetMeshes = planetObjects.flatMap(p => [p.mesh, p.hitMesh]);
 
   // DOM refs
   const container = document.getElementById('canvas-container');
@@ -227,7 +230,8 @@ export function initUi({
   simDateEl  = document.getElementById('sim-date');
   btnPlay    = document.getElementById('btn-play');
   btnTour    = document.getElementById('btn-tour');
-  speedBtns  = document.getElementById('speed-btns');
+  speedSlider = document.getElementById('speed-slider');
+  speedValue  = document.getElementById('speed-value');
   infoCard   = document.getElementById('planet-info-card');
   infoIcon   = document.getElementById('info-icon');
   infoName   = document.getElementById('info-name');
@@ -242,13 +246,10 @@ export function initUi({
     hidePlanetInfo();
   });
 
-  // Speed buttons
-  speedBtns.querySelectorAll('.speed-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      simSpeed.val = parseFloat(btn.dataset.speed);
-      updateSpeedUI();
-    });
+  // Speed slider
+  speedSlider.addEventListener('input', () => {
+    simSpeed.val = Math.pow(2, parseFloat(speedSlider.value));
+    updateSpeedUI();
   });
 
   // Play/Pause
@@ -282,6 +283,9 @@ export function initUi({
   container.addEventListener('pointerdown', onPointerDown);
   container.addEventListener('pointermove', onPointerMove);
   container.addEventListener('click', onCanvasClick);
+
+  // Any user interaction with the view cancels the running camera animation
+  controls.addEventListener('start', cancelCameraAnimation);
 
   // Keyboard
   window.addEventListener('keydown', (e) => {

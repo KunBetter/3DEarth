@@ -15,6 +15,8 @@ export function createSun(sunTex) {
   const sunMat = new THREE.MeshBasicMaterial({ map: texture });
   const sunMesh = new THREE.Mesh(sunGeo, sunMat);
   sunGroup.add(sunMesh);
+  // Exposed so main.js can hot-swap the real texture in after load.
+  sunGroup.userData.mesh = sunMesh;
 
   // Multi-layer glow sprites (additive blending)
   addGlowSprite(sunGroup, 14, '#ffaa00', 0.50);

@@ -1,11 +1,14 @@
-// Planet data — orbital parameters based on real-world proportions
-// Speeds scaled for visual clarity; orbital periods relative to Earth=1
+// Planet data — orbital parameters based on real-world proportions.
+// Speeds scaled for visual clarity; orbital periods relative to Earth=1.
+// rotationSpeed: *visual* self-rotation rate in 2×rad per simulation year
+// (deliberately NOT real day length — a real 365 rev/year would blur into
+// nothing on screen). Time advances at 1 sim year = 60 real seconds at 1x.
 
 export const PLANETS = [
   {
     id: 'mercury',  name: '水星', nameEn: 'Mercury',
     color: '#b5b5b5', hex: 0xb5b5b5,
-    size: 0.35, distance: 6,  orbitalPeriod: 0.24, rotationSpeed: 0.017,
+    size: 0.35, distance: 6,  orbitalPeriod: 0.24, rotationSpeed: 1.02,
     tilt: 0.03,
     ecc: 0.206, inclination: 7.0, perihelion: 0, meanAnomaly0: 20,
     ring: false, moons: [],
@@ -15,7 +18,7 @@ export const PLANETS = [
   {
     id: 'venus',    name: '金星', nameEn: 'Venus',
     color: '#e8cda0', hex: 0xe8cda0,
-    size: 0.90, distance: 10, orbitalPeriod: 0.62, rotationSpeed: 0.004,
+    size: 0.90, distance: 10, orbitalPeriod: 0.62, rotationSpeed: 0.24,
     tilt: 177.4,
     ecc: 0.007, inclination: 3.4, perihelion: 30, meanAnomaly0: 60,
     ring: false, moons: [],
@@ -25,7 +28,7 @@ export const PLANETS = [
   {
     id: 'earth',    name: '地球', nameEn: 'Earth',
     color: '#4da6ff', hex: 0x4da6ff,
-    size: 0.95, distance: 14, orbitalPeriod: 1.0, rotationSpeed: 1.0,
+    size: 0.95, distance: 14, orbitalPeriod: 1.0, rotationSpeed: 60.0,
     tilt: 23.44,
     ecc: 0.017, inclination: 0.0, perihelion: 100, meanAnomaly0: 0,
     ring: false, moons: [
@@ -37,7 +40,7 @@ export const PLANETS = [
   {
     id: 'mars',     name: '火星', nameEn: 'Mars',
     color: '#c1440e', hex: 0xc1440e,
-    size: 0.50, distance: 18, orbitalPeriod: 1.88, rotationSpeed: 0.97,
+    size: 0.50, distance: 18, orbitalPeriod: 1.88, rotationSpeed: 58.2,
     tilt: 25.19,
     ecc: 0.093, inclination: 1.9, perihelion: 140, meanAnomaly0: 120,
     ring: false, moons: [],
@@ -47,7 +50,7 @@ export const PLANETS = [
   {
     id: 'jupiter',  name: '木星', nameEn: 'Jupiter',
     color: '#d8a27a', hex: 0xd8a27a,
-    size: 2.3, distance: 26, orbitalPeriod: 11.86, rotationSpeed: 2.4,
+    size: 2.3, distance: 26, orbitalPeriod: 11.86, rotationSpeed: 144.0,
     tilt: 3.13,
     ecc: 0.049, inclination: 1.3, perihelion: 200, meanAnomaly0: 200,
     ring: false, moons: [],
@@ -57,7 +60,7 @@ export const PLANETS = [
   {
     id: 'saturn',   name: '土星', nameEn: 'Saturn',
     color: '#f0d8a0', hex: 0xf0d8a0,
-    size: 1.9, distance: 34, orbitalPeriod: 29.46, rotationSpeed: 2.2,
+    size: 1.9, distance: 34, orbitalPeriod: 29.46, rotationSpeed: 132.0,
     tilt: 26.73,
     ecc: 0.057, inclination: 2.5, perihelion: 250, meanAnomaly0: 300,
     ring: true, moons: [],
@@ -67,7 +70,7 @@ export const PLANETS = [
   {
     id: 'uranus',   name: '天王星', nameEn: 'Uranus',
     color: '#7ec8e3', hex: 0x7ec8e3,
-    size: 1.55, distance: 42, orbitalPeriod: 84.01, rotationSpeed: 1.4,
+    size: 1.55, distance: 42, orbitalPeriod: 84.01, rotationSpeed: 84.0,
     tilt: 97.77,
     ecc: 0.046, inclination: 0.8, perihelion: 300, meanAnomaly0: 80,
     ring: false, moons: [],
@@ -77,7 +80,7 @@ export const PLANETS = [
   {
     id: 'neptune',  name: '海王星', nameEn: 'Neptune',
     color: '#4169e1', hex: 0x4169e1,
-    size: 1.45, distance: 48, orbitalPeriod: 164.8, rotationSpeed: 1.3,
+    size: 1.45, distance: 48, orbitalPeriod: 164.8, rotationSpeed: 78.0,
     tilt: 28.32,
     ecc: 0.010, inclination: 1.8, perihelion: 20, meanAnomaly0: 250,
     ring: false, moons: [],
@@ -87,7 +90,7 @@ export const PLANETS = [
   {
     id: 'pluto',    name: '冥王星', nameEn: 'Pluto',
     color: '#cdb38c', hex: 0xcdb38c,
-    size: 0.18, distance: 54, orbitalPeriod: 248.1, rotationSpeed: 0.15,
+    size: 0.18, distance: 54, orbitalPeriod: 248.1, rotationSpeed: 9.0,
     tilt: 122.53,
     ecc: 0.249, inclination: 17.2, perihelion: 40, meanAnomaly0: 150,
     ring: false, moons: [],
@@ -112,4 +115,3 @@ export const TEXTURE_MAP = {
 
 // All planets that have a texture path (used for preloading)
 export const TEXTURE_IDS = Object.keys(TEXTURE_MAP);
-export const TEXTURE_COUNT = TEXTURE_IDS.length;

@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🌍 太阳系九大行星 - 3D 科学演示</title>
 <link rel="icon" href="data:,">
-<link rel="preconnect" href="https://unpkg.com" crossorigin>
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <style>
   :root {
     --bg-deep: #05051a;
@@ -35,8 +33,7 @@
   #canvas-container {
     position: fixed; inset: 0; z-index: 1;
   }
-  #canvas-container canvas { display:block; }
-  #canvas-container canvas { cursor: grab; }
+  #canvas-container canvas { display: block; cursor: grab; }
 
   /* ── Loading Screen ── */
   #loading {
@@ -118,25 +115,19 @@
     box-shadow: 0 0 20px var(--accent-glow); transform: translateY(-1px);
   }
   .btn:active { transform: scale(0.94); }
-  .btn, .speed-btn, .preset-btn, .info-close { touch-action: manipulation; }
+  .btn, .preset-btn, .info-close { touch-action: manipulation; }
   .btn.active {
     background: var(--accent); border-color: var(--accent);
     color: #1a1a2e; box-shadow: 0 0 24px var(--accent-glow);
   }
   .btn-play { width: 48px; height: 48px; font-size: 22px; }
-  .speed-btns { display: flex; gap: 6px; }
-  .speed-btn {
-    padding: 6px 13px; border-radius: 20px;
-    border: 1px solid rgba(255,255,255,0.12);
-    background: rgba(255,255,255,0.05);
-    color: var(--text-secondary); font-size: 12px;
-    font-family: var(--font-mono); cursor: pointer;
-    transition: all 0.25s ease; white-space: nowrap;
+  .speed-control { display: flex; align-items: center; gap: 8px; }
+  .speed-control input[type=range] {
+    width: 120px; accent-color: var(--accent); cursor: pointer;
   }
-  .speed-btn:hover { background: rgba(255,255,255,0.1); color: var(--text-primary); }
-  .speed-btn.active {
-    background: var(--accent); color: #1a1a2e;
-    border-color: var(--accent); font-weight: 700;
+  .speed-value {
+    font-family: var(--font-mono); font-size: 13px; color: var(--text-primary);
+    min-width: 40px; text-align: center;
   }
   .divider {
     width: 1px; height: 28px;
@@ -235,6 +226,16 @@
     font-family: var(--font-mono); font-size: 11px;
   }
 
+  /* Touch devices: backdrop-filter over a per-frame animated canvas is
+     a big fill-rate/repaint cost — fall back to near-opaque panels. */
+  @media (pointer: coarse) {
+    .sim-time, #controls-panel, .preset-btn, #planet-info-card {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      background: rgba(10, 12, 40, 0.92);
+    }
+  }
+
   /* ── Responsive ── */
   @media (max-width: 768px) {
     .title-text { font-size: 16px; }
@@ -244,7 +245,7 @@
     #controls-panel { padding: 10px 14px; gap: 8px; bottom: 16px; border-radius: 12px; }
     .btn { width: 34px; height: 34px; font-size: 15px; }
     .btn-play { width: 40px; height: 40px; font-size: 18px; }
-    .speed-btn { padding: 5px 10px; font-size: 11px; }
+    .speed-control input[type=range] { width: 80px; }
     .divider { margin: 0 2px; }
     #camera-presets { left: 8px; gap: 6px; }
     .preset-btn { width: 36px; height: 36px; font-size: 11px; }
@@ -259,7 +260,7 @@
 <!-- Loading Screen -->
 <div id="loading">
   <div class="loader-ring"></div>
-  <p role="status" aria-live="polite">正在加载太阳系纹理...</p>
+  <p role="status" aria-live="polite">正在构建 3D 场景...</p>
 </div>
 <noscript>
   <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#05051a;color:#ff6b6b;font-family:sans-serif;z-index:200">
@@ -294,9 +295,10 @@
 <div id="controls-panel">
   <button class="btn btn-play" id="btn-play" title="播放 / 暂停" aria-label="播放或暂停">▶</button>
   <div class="divider"></div>
-  <div class="speed-btns" id="speed-btns">
-    <button class="speed-btn" data-speed="0.25" aria-label="慢速 0.25 倍">🐢 慢速 0.25x</button>
-    <button class="speed-btn active" data-speed="1" aria-label="正常 1 倍">🕐 正常 1x</button>
+  <div class="speed-control">
+    <input type="range" id="speed-slider" min="-2" max="6" step="0.1" value="0"
+           aria-label="模拟速度" title="模拟速度（0.25x – 64x）">
+    <span class="speed-value" id="speed-value">1x</span>
   </div>
 </div>
 
@@ -317,47 +319,23 @@
 </div>
 
 <!--
-  Import map with SRI hashes + jsDelivr fallback.
-  Checksum computed from the exact unpkg served files.
-  If unpkg fails, the browser falls back to the jsdelivr URL.
+  Three.js r174 vendored locally (vendor/) — works fully offline.
 -->
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.174.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.174.0/examples/jsm/"
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/addons/"
   }
 }
 </script>
 
 <script type="module">
-  // CDN fallback chain: unpkg (import map) → jsDelivr → friendly error.
-  const CDN_FALLBACKS = [{
-    "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
-  }];
-
-  async function bootstrap(fallbackIndex = -1) {
-    if (fallbackIndex >= 0) {
-      document.querySelector('script[type="importmap"]').textContent =
-        JSON.stringify({ imports: CDN_FALLBACKS[fallbackIndex] });
-    }
-    try {
-      await import('./main.js');
-    } catch (e) {
-      // main.js already surfaced a specific fatal message — don't retry CDNs.
-      if (String(e && e.message).includes('FATAL')) return;
-      console.warn('Primary CDN failed, trying jsDelivr...', e.message);
-      if (fallbackIndex + 1 < CDN_FALLBACKS.length) {
-        await bootstrap(fallbackIndex + 1);
-      } else {
-        document.getElementById('loading').innerHTML =
-          '<p style="color:#ff6b6b">3D 引擎加载失败，请检查网络连接后刷新页面。</p>';
-      }
-    }
-  }
-
-  bootstrap();
+  import('./main.js').catch((e) => {
+    console.error(e);
+    document.getElementById('loading').innerHTML =
+      '<p style="color:#ff6b6b">3D 引擎加载失败，请刷新页面重试。</p>';
+  });
 </script>
 
 </body>

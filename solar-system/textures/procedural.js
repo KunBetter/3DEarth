@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // ── Reusable helpers ──────────────────────────────────────────────
 
 /** Seeded PRNG (Park-Miller, same as original) */
-export function rng(seed) {
+function rng(seed) {
   let s = seed;
   return () => { s = (s * 16807 + 0) % 2147483647; return (s - 1) / 2147483646; };
 }
